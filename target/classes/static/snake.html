@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>贪吃蛇游戏</title>
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+        }
+
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f0f0f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+        }
+
+        .game-container {
+            background-color: white;
+            padding: 20px;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0, 0, 0, 0.1);
+            text-align: center;
+        }
+
+        h1 {
+            color: #333;
+            margin-bottom: 20px;
+        }
+
+        .game-stats {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            font-size: 18px;
+            font-weight: bold;
+        }
+
+        .canvas-container {
+            border: 2px solid #333;
+            border-radius: 5px;
+            margin: 0 auto 20px;
+            width: 400px;
+            padding: 0;
+        }
+
+        canvas {
+            display: block;
+            background-color: #222;
+        }
+
+        .game-controls {
+            display: flex;
+            gap: 10px;
+            justify-content: center;
+            margin-bottom: 20px;
+        }
+
+        button {
+            padding: 10px 20px;
+            font-size: 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 5px;
+            cursor: pointer;
+            transition: background-color 0.3s;
+        }
+
+        button:hover {
+            background-color: #45a049;
+        }
+
+        button:active {
+            transform: translateY(1px);
+        }
+
+        button:disabled {
+            background-color: #cccccc;
+            cursor: not-allowed;
+        }
+
+        .game-info {
+            margin-top: 20px;
+            font-size: 14px;
+            color: #666;
+        }
+    </style>
+</head>
+<body>
+    <div class="game-container">
+        <h1>贪吃蛇游戏</h1>
+        
+        <div class="game-stats">
+            <div>玩家1分数: <span id="score1">0</span></div>
+            <div>玩家2分数: <span id="score2">0</span></div>
+            <div>最高分: <span id="highScore">0</span></div>
+        </div>
+
+        <div class="canvas-container">
+            <canvas id="gameCanvas" width="400" height="400"></canvas>
+        </div>
+
+        <div class="game-controls">
+            <button id="startBtn">开始游戏</button>
+            <button id="pauseBtn" disabled>暂停游戏</button>
+            <button id="resetBtn">重新开始</button>
+            <select id="modeSelect">
+                <option value="single">单人模式</option>
+                <option value="double">双人模式</option>
+            </select>
+        </div>
+
+        <div class="game-info">
+            <p><strong>双人模式控制说明：</strong></p>
+            <p>玩家1（绿色蛇）：使用 W A S D 键控制移动方向</p>
+            <p>玩家2（蓝色蛇）：使用 ← ↑ → ↓ 方向键控制移动方向</p>
+            <p><strong>水果分数：</strong>🍎苹果(10分)、🍌香蕉(5分)、🍊橙子(8分)、🍓草莓(15分)、🍇葡萄(12分)、🍉西瓜(20分)</p>
+            <p><strong>游戏规则：</strong>撞到墙壁、撞到自己或撞到对方蛇身游戏结束</p>
+        </div>
+    </div>
+
+    <script>
+        // 游戏常量
+        const CANVAS_WIDTH = 400;
+        const CANVAS_HEIGHT = 400;
+        const GRID_SIZE = 20;
+        const GRID_WIDTH = CANVAS_WIDTH / GRID_SIZE;
+        const GRID_HEIGHT = CANVAS_HEIGHT / GRID_SIZE;
+        const INITIAL_SPEED = 150;
+
+        // 水果配置
+        const FRUITS = [
+            { name: '苹果', color: '#ff4444', score: 10, emoji: '🍎' },
+            { name: '香蕉', color: '#ffff00', score: 5, emoji: '🍌' },
+            { name: '橙子', color: '#ff8800', score: 8, emoji: '🍊' },
+            { name: '草莓', color: '#ff6699', score: 15, emoji: '🍓' },
+            { name: '葡萄', color: '#8844ff', score: 12, emoji: '🍇' },
+            { name: '西瓜', color: '#00ff00', score: 20, emoji: '🍉' }
+        ];
+
+        // 游戏状态
+        let game = {
+            // 玩家1蛇（绿色，WASD控制）- 左上角
+            snake1: [
+                { x: 2, y: 2 },
+                { x: 1, y: 2 },
+                { x: 0, y: 2 }
+            ],
+            direction1: { x: 1, y: 0 },
+            score1: 0,
+            
+            // 玩家2蛇（蓝色，方向键控制）- 右下角
+            snake2: [
+                { x: 17, y: 17 },
+                { x: 18, y: 17 },
+                { x: 19, y: 17 }
+            ],
+            direction2: { x: -1, y: 0 },
+            score2: 0,
+            
+            food: null,
+            highScore: localStorage.getItem('snakeHighScore') || 0,
+            speed: INITIAL_SPEED,
+            isRunning: false,
+            isPaused: false,
+            gameLoop: null,
+            startTime: null,
+            gameTime: 0,
+            mode: 'single' // 游戏模式：'single' 或 'double'
+        };
+
+        // 获取DOM元素
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const score1Element = document.getElementById('score1');
+        const score2Element = document.getElementById('score2');
+        const highScoreElement = document.getElementById('highScore');
+        const startBtn = document.getElementById('startBtn');
+        const pauseBtn = document.getElementById('pauseBtn');
+        const resetBtn = document.getElementById('resetBtn');
+        const modeSelect = document.getElementById('modeSelect');
+
+        // 更新最高分显示
+        highScoreElement.textContent = game.highScore;
+        
+        // 生成初始食物
+        game.food = generateFood();
+
+        // 绘制单条蛇
+        function drawSnake(snake, direction, isPlayer1) {
+            snake.forEach((segment, index) => {
+                if (index === 0) {
+                    // 绘制蛇头
+                    const headColor = isPlayer1 ? '#45a049' : '#2196F3';
+                    ctx.fillStyle = headColor;
+                    ctx.fillRect(segment.x * GRID_SIZE + 1, segment.y * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+                    
+                    // 绘制蛇眼
+                    ctx.fillStyle = '#ffffff';
+                    const eyeSize = 3;
+                    const eyeOffset = 5;
+                    
+                    if (direction.x === 1) {
+                        // 向右
+                        ctx.fillRect(segment.x * GRID_SIZE + GRID_SIZE - eyeOffset, segment.y * GRID_SIZE + eyeOffset, eyeSize, eyeSize);
+                        ctx.fillRect(segment.x * GRID_SIZE + GRID_SIZE - eyeOffset, segment.y * GRID_SIZE + GRID_SIZE - eyeOffset, eyeSize, eyeSize);
+                    } else if (direction.x === -1) {
+                        // 向左
+                        ctx.fillRect(segment.x * GRID_SIZE + eyeOffset - eyeSize, segment.y * GRID_SIZE + eyeOffset, eyeSize, eyeSize);
+                        ctx.fillRect(segment.x * GRID_SIZE + eyeOffset - eyeSize, segment.y * GRID_SIZE + GRID_SIZE - eyeOffset, eyeSize, eyeSize);
+                    } else if (direction.y === -1) {
+                        // 向上
+                        ctx.fillRect(segment.x * GRID_SIZE + eyeOffset, segment.y * GRID_SIZE + eyeOffset - eyeSize, eyeSize, eyeSize);
+                        ctx.fillRect(segment.x * GRID_SIZE + GRID_SIZE - eyeOffset, segment.y * GRID_SIZE + eyeOffset - eyeSize, eyeSize, eyeSize);
+                    } else if (direction.y === 1) {
+                        // 向下
+                        ctx.fillRect(segment.x * GRID_SIZE + eyeOffset, segment.y * GRID_SIZE + GRID_SIZE - eyeOffset, eyeSize, eyeSize);
+                        ctx.fillRect(segment.x * GRID_SIZE + GRID_SIZE - eyeOffset, segment.y * GRID_SIZE + GRID_SIZE - eyeOffset, eyeSize, eyeSize);
+                    }
+                } else {
+                    // 绘制蛇身
+                    const bodyColors = isPlayer1 
+                        ? ['#4CAF50', '#388E3C', '#2E7D32'] 
+                        : ['#2196F3', '#1976D2', '#1565C0'];
+                    ctx.fillStyle = bodyColors[index % bodyColors.length];
+                    
+                    // 绘制圆润的蛇身
+                    ctx.fillRect(segment.x * GRID_SIZE + 2, segment.y * GRID_SIZE + 2, GRID_SIZE - 4, GRID_SIZE - 4);
+                    
+                    // 绘制身体连接处
+                    if (index > 1) {
+                        const prevSegment = snake[index - 1];
+                        const dx = prevSegment.x - segment.x;
+                        const dy = prevSegment.y - segment.y;
+                        
+                        ctx.fillStyle = bodyColors[index % bodyColors.length];
+                        ctx.fillRect(
+                            segment.x * GRID_SIZE + 2 + (dx * 2), 
+                            segment.y * GRID_SIZE + 2 + (dy * 2), 
+                            GRID_SIZE - 4, 
+                            GRID_SIZE - 4
+                        );
+                    }
+                }
+            });
+        }
+
+        // 绘制游戏
+        function draw() {
+            // 清空画布
+            ctx.fillStyle = '#222';
+            ctx.fillRect(0, 0, CANVAS_WIDTH, CANVAS_HEIGHT);
+
+            // 绘制玩家1蛇（绿色）
+            drawSnake(game.snake1, game.direction1, true);
+            
+            // 根据游戏模式绘制玩家2蛇（蓝色）
+            if (game.mode === 'double') {
+                drawSnake(game.snake2, game.direction2, false);
+            }
+
+            // 绘制食物
+            if (game.food) {
+                // 绘制水果背景
+                ctx.fillStyle = game.food.color;
+                ctx.fillRect(game.food.x * GRID_SIZE + 1, game.food.y * GRID_SIZE + 1, GRID_SIZE - 2, GRID_SIZE - 2);
+                
+                // 绘制水果表情符号
+                ctx.font = '16px Arial';
+                ctx.textAlign = 'center';
+                ctx.fillStyle = '#000000';
+                ctx.fillText(
+                    game.food.emoji, 
+                    game.food.x * GRID_SIZE + GRID_SIZE / 2, 
+                    game.food.y * GRID_SIZE + GRID_SIZE - 2
+                );
+            }
+        }
+
+        // 生成新食物
+        function generateFood() {
+            let newFood;
+            const randomFruit = FRUITS[Math.floor(Math.random() * FRUITS.length)];
+            do {
+                newFood = {
+                    x: Math.floor(Math.random() * GRID_WIDTH),
+                    y: Math.floor(Math.random() * GRID_HEIGHT),
+                    name: randomFruit.name,
+                    color: randomFruit.color,
+                    score: randomFruit.score,
+                    emoji: randomFruit.emoji
+                };
+            } while (
+                game.snake1.some(segment => segment.x === newFood.x && segment.y === newFood.y) ||
+                game.snake2.some(segment => segment.x === newFood.x && segment.y === newFood.y)
+            );
+            return newFood;
+        }
+
+
+        // 检查碰撞
+        function checkCollision(head, snake, otherSnake) {
+            // 检查墙壁碰撞
+            if (head.x < 0 || head.x >= GRID_WIDTH || head.y < 0 || head.y >= GRID_HEIGHT) {
+                return true;
+            }
+            
+            // 检查自身碰撞（跳过第一个元素，因为是当前头部，新头部还没添加）
+            for (let i = 1; i < snake.length; i++) {
+                if (snake[i].x === head.x && snake[i].y === head.y) {
+                    return true;
+                }
+            }
+            
+            // 检查与另一条蛇碰撞
+            for (let i = 0; i < otherSnake.length; i++) {
+                if (otherSnake[i].x === head.x && otherSnake[i].y === head.y) {
+                    return true;
+                }
+            }
+            
+            return false;
+        }
+
+        // 游戏主循环
+        function gameLoop() {
+            if (game.isRunning && !game.isPaused) {
+                // 更新游戏时间
+                game.gameTime = Math.floor((Date.now() - game.startTime) / 1000);
+                
+                // 计算玩家1蛇的新位置
+                const newHead1 = { ...game.snake1[0] };
+                newHead1.x += game.direction1.x;
+                newHead1.y += game.direction1.y;
+                
+                // 计算玩家2蛇的新位置（仅双人模式）
+                const newHead2 = game.mode === 'double' ? { ...game.snake2[0] } : null;
+                if (newHead2) {
+                    newHead2.x += game.direction2.x;
+                    newHead2.y += game.direction2.y;
+                }
+                
+                // 检查碰撞
+                const collision1 = checkCollision(newHead1, game.snake1, game.mode === 'double' ? game.snake2 : []);
+                const collision2 = game.mode === 'double' ? checkCollision(newHead2, game.snake2, game.snake1) : false;
+                
+                if (collision1 || collision2) {
+                    endGame();
+                    return;
+                }
+                
+                // 更新玩家1蛇
+                game.snake1.unshift(newHead1);
+                if (game.food && newHead1.x === game.food.x && newHead1.y === game.food.y) {
+                    game.score1 += game.food.score;
+                    score1Element.textContent = game.score1;
+                    game.food = generateFood();
+                } else {
+                    game.snake1.pop();
+                }
+                
+                // 更新玩家2蛇（仅双人模式）
+                if (game.mode === 'double') {
+                    game.snake2.unshift(newHead2);
+                    if (game.food && newHead2.x === game.food.x && newHead2.y === game.food.y) {
+                        game.score2 += game.food.score;
+                        score2Element.textContent = game.score2;
+                        game.food = generateFood();
+                    } else {
+                        game.snake2.pop();
+                    }
+                }
+                
+                // 更新最高分
+                const totalScore = game.score1 + (game.mode === 'double' ? game.score2 : 0);
+                if (totalScore > game.highScore) {
+                    game.highScore = totalScore;
+                    highScoreElement.textContent = game.highScore;
+                    localStorage.setItem('snakeHighScore', game.highScore);
+                }
+                
+                // 绘制游戏
+                draw();
+            }
+        }
+
+        // 开始游戏
+        function startGame() {
+            if (!game.isRunning) {
+                game.isRunning = true;
+                game.isPaused = false;
+                startBtn.disabled = true;
+                pauseBtn.disabled = false;
+                game.startTime = Date.now();
+                game.gameLoop = setInterval(gameLoop, game.speed);
+            }
+        }
+
+        // 暂停游戏
+        function pauseGame() {
+            game.isPaused = !game.isPaused;
+            pauseBtn.textContent = game.isPaused ? '继续游戏' : '暂停游戏';
+        }
+
+        // 结束游戏
+        function endGame() {
+            game.isRunning = false;
+            clearInterval(game.gameLoop);
+            startBtn.disabled = false;
+            pauseBtn.disabled = true;
+            pauseBtn.textContent = '暂停游戏';
+            const totalScore = game.score1 + (game.mode === 'double' ? game.score2 : 0);
+            
+            // 保存游戏记录到数据库
+            const gameRecord = {
+                player1Score: game.score1,
+                player2Score: game.mode === 'double' ? game.score2 : 0,
+                totalScore: totalScore,
+                gameTime: game.gameTime
+            };
+            
+            // 发送请求到后端
+            fetch('/api/game/record', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json'
+                },
+                body: JSON.stringify(gameRecord)
+            })
+            .then(response => response.json())
+            .then(data => {
+                console.log('游戏记录保存成功:', data);
+            })
+            .catch(error => {
+                console.error('游戏记录保存失败:', error);
+            });
+            
+            if (game.mode === 'single') {
+                alert(`游戏结束！分数: ${game.score1}, 游戏时长: ${game.gameTime}秒`);
+            } else {
+                alert(`游戏结束！玩家1分数: ${game.score1}, 玩家2分数: ${game.score2}, 总分数: ${totalScore}, 游戏时长: ${game.gameTime}秒`);
+            }
+        }
+
+        // 重置游戏
+        function resetGame() {
+            game.isRunning = false;
+            game.isPaused = false;
+            clearInterval(game.gameLoop);
+            
+            // 重置游戏状态
+            // 玩家1蛇（绿色，WASD控制）- 左上角
+            game.snake1 = [
+                { x: 2, y: 2 },
+                { x: 1, y: 2 },
+                { x: 0, y: 2 }
+            ];
+            game.direction1 = { x: 1, y: 0 };
+            game.score1 = 0;
+            
+            // 玩家2蛇（蓝色，方向键控制）- 右下角
+            game.snake2 = [
+                { x: 17, y: 17 },
+                { x: 18, y: 17 },
+                { x: 19, y: 17 }
+            ];
+            game.direction2 = { x: -1, y: 0 };
+            game.score2 = 0;
+            
+            game.food = generateFood();
+            game.speed = INITIAL_SPEED;
+            
+            // 更新UI
+            score1Element.textContent = game.score1;
+            score2Element.textContent = game.score2;
+            startBtn.disabled = false;
+            pauseBtn.disabled = true;
+            pauseBtn.textContent = '暂停游戏';
+            
+            // 重新绘制
+            draw();
+        }
+        
+        // 模式选择事件监听器
+        modeSelect.addEventListener('change', (e) => {
+            game.mode = e.target.value;
+            resetGame();
+        });
+
+        // 控制玩家1方向
+        function changeDirection1(newDirection) {
+            // 防止180度转向
+            if (
+                (newDirection.x === -game.direction1.x && newDirection.y === -game.direction1.y)
+            ) {
+                return;
+            }
+            game.direction1 = newDirection;
+        }
+
+        // 控制玩家2方向
+        function changeDirection2(newDirection) {
+            // 防止180度转向
+            if (
+                (newDirection.x === -game.direction2.x && newDirection.y === -game.direction2.y)
+            ) {
+                return;
+            }
+            game.direction2 = newDirection;
+        }
+
+        // 键盘事件处理
+        document.addEventListener('keydown', (e) => {
+            switch (e.key) {
+                // 玩家1控制（WASD）
+                case 'w':
+                case 'W':
+                    e.preventDefault();
+                    changeDirection1({ x: 0, y: -1 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                case 's':
+                case 'S':
+                    e.preventDefault();
+                    changeDirection1({ x: 0, y: 1 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                case 'a':
+                case 'A':
+                    e.preventDefault();
+                    changeDirection1({ x: -1, y: 0 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                case 'd':
+                case 'D':
+                    e.preventDefault();
+                    changeDirection1({ x: 1, y: 0 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                    
+                // 玩家2控制（方向键）
+                case 'ArrowUp':
+                    e.preventDefault();
+                    changeDirection2({ x: 0, y: -1 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                case 'ArrowDown':
+                    e.preventDefault();
+                    changeDirection2({ x: 0, y: 1 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                case 'ArrowLeft':
+                    e.preventDefault();
+                    changeDirection2({ x: -1, y: 0 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                case 'ArrowRight':
+                    e.preventDefault();
+                    changeDirection2({ x: 1, y: 0 });
+                    if (!game.isRunning) {
+                        startGame();
+                    }
+                    break;
+                
+                case ' ': // 空格键暂停/继续
+                    e.preventDefault();
+                    if (game.isRunning) {
+                        pauseGame();
+                    }
+                    break;
+            }
+        });
+
+        // 按钮事件处理
+        startBtn.addEventListener('click', startGame);
+        pauseBtn.addEventListener('click', pauseGame);
+        resetBtn.addEventListener('click', resetGame);
+
+        // 初始化绘制
+        draw();
+    </script>
+</body>
+</html>
